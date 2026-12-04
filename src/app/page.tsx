@@ -1,9 +1,9 @@
-import Image from "next/image";
 import FilosofiaEditorial from "../components/FilosofiaEditorial";
 import ComparacionLenguaje from "@/components/ComparacionLenguaje";
 import Categorias from "./Categorias";
 import LenguajesDestacados from "@/components/LenguajesDestacados";
 import Hero from "@/components/Hero";
+import Image from "next/image";
 
 export default function Home() {
   return (
@@ -21,7 +21,7 @@ export default function Home() {
           {/* Logo + Brand Anchor */}
           <div className="flex items-center gap-space-lg">
             <a className="flex items-center gap-space-sm group" href="#">
-              <img
+              <Image
                 alt="DevAtlas Logo"
                 className="h-8 w-auto object-contain transition-opacity group-hover:opacity-90"
                 src="https://lh3.googleusercontent.com/aida/AEtjO1W1Tw-x1O40sqPh9vuv_QWbM4Ammun6q4_B3PD_mnhfxrWJg6YdH1-oKm6wnXSqbDi7tZ1D6lSjjw8UlJTdhqGwvNUZtnmv9aiTM_v6Fa_mC2izX4NAhHJI3YrrQp412k6fIs-YeqLFspefXGiH5fNv3gHerDZxV1Rue29-6yUfPNMfrdo9bRmskFaOUIjyB5Ae4ex_FRORdO2gMtjYj7l2Sr0LtXLGoYVAQK2h0GTi"
@@ -163,7 +163,7 @@ export default function Home() {
           {/* Brand & Copyright */}
           <div className="flex flex-col md:flex-row items-center gap-4 text-center md:text-left">
             <a className="flex items-center gap-2" href="#">
-              <img
+              <Image
                 alt="DevAtlas Logo"
                 className="h-6 w-auto object-contain opacity-80 hover:opacity-100 transition-opacity"
                 src="https://lh3.googleusercontent.com/aida/AEtjO1W1Tw-x1O40sqPh9vuv_QWbM4Ammun6q4_B3PD_mnhfxrWJg6YdH1-oKm6wnXSqbDi7tZ1D6lSjjw8UlJTdhqGwvNUZtnmv9aiTM_v6Fa_mC2izX4NAhHJI3YrrQp412k6fIs-YeqLFspefXGiH5fNv3gHerDZxV1Rue29-6yUfPNMfrdo9bRmskFaOUIjyB5Ae4ex_FRORdO2gMtjYj7l2Sr0LtXLGoYVAQK2h0GTi"

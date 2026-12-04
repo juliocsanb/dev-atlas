@@ -1,5 +1,7 @@
 import { adminDb } from "@/lib/firebase-admin";
 
+// TODO: Implementar aquí el método POST durante la clase.
+
 export async function GET() {
   try {
     const snapshot = await adminDb.collection("lenguajes").get();

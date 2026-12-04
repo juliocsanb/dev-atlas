@@ -3,85 +3,23 @@
 import { firebaseAuth } from "@/lib/firebaseConfig";
 import { signOut } from "firebase/auth";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
-const languages = [
-  {
-    initials: "TS",
-    name: "TypeScript",
-    slug: "ts-static-typed",
-    category: "Desarrollo Web & Fullstack",
-    groups: ["web"],
-    typing: "Estático / Multiparadigma",
-    version: "v5.4.3",
-    published: true,
-    color: "#818CF8",
-  },
-  {
-    initials: "PY",
-    name: "Python",
-    slug: "python-interpreted",
-    category: "Data Science / Backend",
-    groups: ["data", "backend"],
-    typing: "Dinámico / Orientado a Objetos",
-    version: "v3.12.2",
-    published: true,
-    color: "#7bd0ff",
-  },
-  {
-    initials: "GO",
-    name: "Go (Golang)",
-    slug: "golang-systems",
-    category: "Backend / Microservicios",
-    groups: ["backend"],
-    typing: "Estático / Concurrente",
-    version: "v1.22.1",
-    published: true,
-    color: "#7bd0ff",
-  },
-  {
-    initials: "RS",
-    name: "Rust",
-    slug: "rust-memory-safe",
-    category: "Sistemas / WebAssembly",
-    groups: ["backend"],
-    typing: "Estático / Sin Garbage Collector",
-    version: "v1.77.0",
-    published: true,
-    color: "#F59E0B",
-  },
-  {
-    initials: "JV",
-    name: "Java",
-    slug: "java-jvm-enterprise",
-    category: "Enterprise / Android",
-    groups: ["backend", "mobile"],
-    typing: "Estático / Orientado a Objetos",
-    version: "v21 LTS",
-    published: false,
-    color: "#7bd0ff",
-  },
-  {
-    initials: "JS",
-    name: "JavaScript",
-    slug: "javascript-ecmascript",
-    category: "Desarrollo Web / Runtime Node",
-    groups: ["web"],
-    typing: "Dinámico / Prototípico",
-    version: "ES2023",
-    published: true,
-    color: "#F59E0B",
-  },
-];
+import {
+  actualizarLenguaje,
+  categoriasLenguaje,
+  crearLenguaje,
+  type Lenguaje,
+} from "./lenguajes";
 
-type Language = (typeof languages)[number];
+const emptyForm = { nombre: "", creador: "", anio: "", categoria: "" };
 
 const columns = [
   "Lenguaje",
-  "Categoría Principal",
+  "Creador",
   "Tipado / Paradigma",
   "Estado en API",
-  "Versión",
+  "Año",
   "Acciones",
 ];
 const container = "mx-auto w-full max-w-[1440px] px-margin-mobile md:px-margin";
@@ -101,28 +39,53 @@ function Icon({ name }: { name: string }) {
 
 export default function Dashboard() {
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("all");
-  const [category, setCategory] = useState("all");
-  const [editing, setEditing] = useState<Language>();
-  const [formVersion, setFormVersion] = useState(0);
+  const [languages, setLanguages] = useState<Lenguaje[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [updatedAt, setUpdatedAt] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [editingId, setEditingId] = useState<string>();
+  const [createForm, setCreateForm] = useState(emptyForm);
+  const [editForm, setEditForm] = useState(emptyForm);
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
+  const isEditing = editingId !== undefined;
+  const form = isEditing ? editForm : createForm;
+  const setForm = isEditing ? setEditForm : setCreateForm;
 
-  const visibleLanguages = languages.filter((language) => {
-    const searchable =
-      `${language.name} ${language.slug} ${language.category}`.toLowerCase();
-    const matchesStatus =
-      status === "all" ||
-      status === (language.published ? "published" : "draft");
-    const matchesCategory =
-      category === "all" || language.groups.includes(category);
-    return (
-      searchable.includes(query.trim().toLowerCase()) &&
-      matchesStatus &&
-      matchesCategory
-    );
-  });
+  const visibleLanguages = languages.filter(({ nombre, creador, id, categoria }) =>
+    [nombre, creador, id, categoria].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function obtenerLenguajes() {
+      try {
+        const response = await fetch("/api/lenguajes", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("No se pudo consultar el catálogo.");
+        const data: Lenguaje[] = await response.json();
+        if (controller.signal.aborted) return;
+        setLanguages(data);
+        setUpdatedAt(new Date().toLocaleTimeString());
+      } catch {
+        if (!controller.signal.aborted) {
+          setLoadError("No se pudieron consultar los lenguajes.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    void obtenerLenguajes();
+    return () => controller.abort();
+  }, [refresh]);
 
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -140,11 +103,66 @@ export default function Dashboard() {
     return () => window.removeEventListener("keydown", focusSearch);
   }, []);
 
-  function openDrawer(language?: Language) {
-    setEditing(language);
-    setFormVersion((version) => version + 1);
+  function openDrawer(language?: Lenguaje) {
+    setEditingId(language?.id);
+    if (language) {
+      setEditForm({
+        nombre: language.nombre,
+        creador: language.creador ?? "",
+        anio: String(language.anio ?? ""),
+        categoria: language.categoria ?? "",
+      });
+    }
+    setFormError("");
     setMessage("");
     drawer.current?.showModal();
+  }
+
+  function reloadLanguages() {
+    setLoading(true);
+    setLoadError("");
+    setRefresh((value) => value + 1);
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+
+    const nombre = form.nombre.trim();
+    const creador = form.creador.trim();
+    const anio = Number(form.anio);
+    const categoria = form.categoria;
+    if (!nombre || !creador || !Number.isSafeInteger(anio) || anio < 1) {
+      setFormError("Ingresa un nombre, un creador y un año entero positivo.");
+      return;
+    }
+
+    if (!categoriasLenguaje.includes(categoria)) {
+      setFormError("Elige una categoría principal del catálogo.");
+      return;
+    }
+
+    setFormError("");
+    setSaving(true);
+    try {
+      const datos = { nombre, creador, anio, categoria };
+      if (editingId === undefined) {
+        await crearLenguaje(datos);
+        setMessage("Lenguaje registrado correctamente.");
+      } else {
+        await actualizarLenguaje(editingId, datos);
+        setMessage("Lenguaje actualizado correctamente.");
+      }
+      setForm(emptyForm);
+      drawer.current?.close();
+      reloadLanguages();
+    } catch (error) {
+      setFormError(
+        error instanceof Error ? error.message : "No se pudo guardar el lenguaje.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleLogout() {
@@ -236,8 +254,7 @@ export default function Dashboard() {
               Gestión de Lenguajes de Programación
             </h1>
             <p className="mt-1 text-on-surface-variant">
-              Explora el catálogo de ejemplo y prueba el formulario de gestión
-              de lenguajes.
+              Consulta el catálogo y abre el formulario de registro.
             </p>
           </div>
           <div>
@@ -261,7 +278,7 @@ export default function Dashboard() {
                 ref={search}
                 type="search"
                 aria-label="Buscar lenguajes"
-                placeholder="Buscar por nombre o runtime..."
+                placeholder="Buscar por nombre o creador..."
                 className={`${field} w-full pl-9 pr-12`}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -273,8 +290,8 @@ export default function Dashboard() {
             <select
               aria-label="Estado"
               className={field}
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
+              value="all"
+              disabled
             >
               <option value="all">Estado: Todos</option>
               <option value="published">Publicado</option>
@@ -283,8 +300,8 @@ export default function Dashboard() {
             <select
               aria-label="Categoría"
               className={field}
-              value={category}
-              onChange={(event) => setCategory(event.target.value)}
+              value="all"
+              disabled
             >
               <option value="all">Categoría: Todas</option>
               <option value="web">Desarrollo Web</option>
@@ -297,13 +314,13 @@ export default function Dashboard() {
             className={`${mono} flex flex-wrap gap-2 border-t border-outline-variant/20 pt-2 xl:border-0 xl:pt-0`}
           >
             <span className="flex items-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-2.5 py-1">
-              <Icon name="dataset" /> 24 Lenguajes totales (demo)
+              <Icon name="dataset" /> {loading || loadError ? "—" : languages.length} Lenguajes totales
             </span>
             <span className="flex items-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-2.5 py-1 text-tertiary">
-              <Icon name="sync" /> 100% Sincronizados (demo)
+              <Icon name="sync" /> {loading ? "Consultando API" : loadError ? "Error de consulta" : "Catálogo actualizado"}
             </span>
             <span className="flex items-center gap-1.5 rounded border border-outline-variant/30 bg-surface-container px-2.5 py-1 text-outline">
-              <Icon name="schedule" /> Última actualización hace 12m
+              <Icon name="schedule" /> Última actualización {updatedAt || "—"}
             </span>
           </div>
         </div>
@@ -333,47 +350,47 @@ export default function Dashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/20">
-                {visibleLanguages.map((language) => (
+                {!loading && !loadError && visibleLanguages.map((language) => (
                   <tr
-                    key={language.slug}
+                    key={language.id}
                     className="hover:bg-surface-container/60"
                   >
                     <th scope="row" className="px-4 py-3.5 font-normal">
                       <div className="flex items-center gap-2">
                         <span
-                          style={{ color: language.color }}
+                          style={{ color: "#818CF8" }}
                           className="grid size-8 shrink-0 place-items-center rounded-lg border border-current/40 bg-surface-container-high font-label-code font-bold"
                         >
-                          {language.initials}
+                          {language.nombre?.slice(0, 2).toUpperCase() || "—"}
                         </span>
                         <div>
-                          <strong className="block">{language.name}</strong>
+                          <strong className="block">{language.nombre}</strong>
                           <span className="font-label-code text-[11px] text-outline">
-                            slug: /{language.slug}
+                            ID: {language.id} · {language.categoria || "Sin categoría"}
                           </span>
                         </div>
                       </div>
                     </th>
                     <td className="px-4 py-3.5">
                       <span className="rounded border border-outline-variant/30 bg-surface-container-high px-2 py-0.5 text-xs">
-                        {language.category}
+                        {language.creador ?? "—"}
                       </span>
                     </td>
                     <td
                       className={`${mono} px-4 py-3.5 text-on-surface-variant`}
                     >
-                      {language.typing}
+                      —
                     </td>
                     <td className="px-4 py-3.5">
                       <span
-                        className={`${mono} inline-flex items-center gap-1.5 rounded-full border border-current/30 px-2 py-0.5 ${language.published ? "bg-tertiary-container/20 text-tertiary" : "bg-outline-variant/30 text-outline"}`}
+                        className={`${mono} inline-flex items-center gap-1.5 rounded-full border border-current/30 px-2 py-0.5 bg-outline-variant/30 text-outline`}
                       >
                         <span className="size-1.5 rounded-full bg-current" />
-                        {language.published ? "Publicado" : "Borrador"}
+                        Sin estado
                       </span>
                     </td>
                     <td className={`${mono} px-4 py-3.5`}>
-                      {language.version}
+                      {language.anio ?? "—"}
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex gap-1">
@@ -387,7 +404,7 @@ export default function Dashboard() {
                         </button>
                         <button
                           type="button"
-                          aria-label={`Editar ${language.name}`}
+                          aria-label={`Editar ${language.nombre}`}
                           className="rounded p-1.5 text-secondary hover:bg-surface-container-high"
                           onClick={() => openDrawer(language)}
                         >
@@ -405,10 +422,23 @@ export default function Dashboard() {
                     </td>
                   </tr>
                 ))}
-                {visibleLanguages.length === 0 && (
+                {(loading || loadError || visibleLanguages.length === 0) && (
                   <tr>
                     <td colSpan={columns.length} className="p-4 text-outline">
-                      No se encontraron lenguajes.
+                      {loading ? (
+                        <span role="status">Cargando lenguajes…</span>
+                      ) : loadError ? (
+                        <>
+                          <span role="alert">{loadError}</span>{" "}
+                          <button type="button" className={primary} onClick={reloadLanguages}>
+                            Reintentar
+                          </button>
+                        </>
+                      ) : languages.length === 0 ? (
+                        "La colección de lenguajes está vacía."
+                      ) : (
+                        "No se encontraron lenguajes para la búsqueda."
+                      )}
                     </td>
                   </tr>
                 )}
@@ -421,9 +451,9 @@ export default function Dashboard() {
             <span>
               Mostrando{" "}
               <strong className="text-on-surface">
-                {visibleLanguages.length}
+                {loading || loadError ? "—" : visibleLanguages.length}
               </strong>{" "}
-              de {languages.length} registros de ejemplo
+              de {loading || loadError ? "—" : languages.length} registros
             </span>
             <div
               aria-label="Paginación de muestra"
@@ -452,40 +482,35 @@ export default function Dashboard() {
 
       <dialog
         ref={drawer}
+        onCancel={(event) => {
+          if (saving) event.preventDefault();
+        }}
         aria-labelledby="drawer-title"
         className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-2xl border-l border-outline-variant/40 bg-surface-container-lowest text-on-surface shadow-2xl backdrop:bg-surface-dim/80 backdrop:backdrop-blur-sm open:flex open:flex-col"
       >
         <div className="flex items-center justify-between gap-2 border-b border-outline-variant/30 bg-surface-container-low p-4">
           <div>
             <p className={`${mono} text-primary`}>
-              {editing ? "PUT" : "POST"} /api/v1/languages · Demo
+              {isEditing ? "PUT /api/lenguajes/[id]" : "POST /api/lenguajes"}
             </p>
             <h2 id="drawer-title" className="text-headline-md">
-              {editing
-                ? `Editar Lenguaje: ${editing.name}`
-                : "Crear Nuevo Lenguaje"}
+              {isEditing ? "Editar Lenguaje" : "Crear Nuevo Lenguaje"}
             </h2>
           </div>
           <button
             type="button"
             aria-label="Cerrar formulario"
             className="p-2 text-outline hover:text-on-surface"
+            disabled={saving}
             onClick={() => drawer.current?.close()}
           >
             <Icon name="close" />
           </button>
         </div>
         <form
-          key={formVersion}
           id="language-form"
           className="custom-scroll flex-1 space-y-4 overflow-y-auto p-4 text-body-sm sm:p-6"
-          onSubmit={(event) => {
-            event.preventDefault();
-            drawer.current?.close();
-            setMessage(
-              "Formulario de demostración completado. El catálogo conserva sus datos de ejemplo.",
-            );
-          }}
+          onSubmit={handleSubmit}
         >
           <div className="grid gap-4 sm:grid-cols-3">
             <label className="grid gap-1.5 sm:col-span-2">
@@ -493,16 +518,24 @@ export default function Dashboard() {
               <input
                 required
                 className={field}
-                defaultValue={editing?.name}
+                value={form.nombre}
+                readOnly={saving}
+                onChange={(event) => setForm({ ...form, nombre: event.target.value })}
                 placeholder="Ej: TypeScript, Rust, Kotlin..."
               />
             </label>
             <label className="grid gap-1.5">
-              Versión registrada
+              Año de creación
               <input
                 className={field}
-                defaultValue={editing?.version}
-                placeholder="Ej: v1.75.0"
+                type="number"
+                required
+                min={1}
+                step={1}
+                value={form.anio}
+                readOnly={saving}
+                onChange={(event) => setForm({ ...form, anio: event.target.value })}
+                placeholder="Ej: 1995"
               />
             </label>
           </div>
@@ -511,21 +544,26 @@ export default function Dashboard() {
               Categoría principal
               <select
                 className={field}
-                defaultValue={editing?.groups[0] ?? "web"}
+                required
+                disabled={saving}
+                value={form.categoria}
+                onChange={(event) => setForm({ ...form, categoria: event.target.value })}
               >
-                <option value="web">Desarrollo Web</option>
-                <option value="backend">Backend &amp; Sistemas</option>
-                <option value="mobile">Móvil (Android / iOS)</option>
-                <option value="data">Data Science &amp; ML</option>
-                <option value="devops">DevOps &amp; Scripting</option>
+                <option value="" disabled>Sin categoría</option>
+                {categoriasLenguaje.map((categoria) => (
+                  <option key={categoria} value={categoria}>{categoria}</option>
+                ))}
               </select>
             </label>
             <label className="grid gap-1.5">
-              Tipado / Paradigma
+              Creador
               <input
                 className={field}
-                defaultValue={editing?.typing}
-                placeholder="Ej: Estático fuerte / Multiparadigma"
+                required
+                value={form.creador}
+                readOnly={saving}
+                onChange={(event) => setForm({ ...form, creador: event.target.value })}
+                placeholder="Ej: James Gosling"
               />
             </label>
           </div>
@@ -534,22 +572,14 @@ export default function Dashboard() {
             <textarea
               className={field}
               rows={3}
-              placeholder="Resumen arquitectónico, origen y ventajas del lenguaje..."
+              disabled
+              placeholder="Sin campo en el catálogo"
             />
           </label>
           <fieldset className="rounded-lg border border-outline-variant/40 bg-surface-container p-3">
             <legend>Casos de uso clave</legend>
             <div className={`${mono} flex flex-wrap gap-2`}>
-              {["Microservicios", "Cloud Infrastructure", "APIs RESTful"].map(
-                (example) => (
-                  <span
-                    key={example}
-                    className="rounded bg-surface-container-high px-2 py-1"
-                  >
-                    {example}
-                  </span>
-                ),
-              )}
+              <span className="text-outline">Sin campo en el catálogo</span>
             </div>
           </fieldset>
           <div className="grid gap-4 md:grid-cols-2">
@@ -558,12 +588,14 @@ export default function Dashboard() {
               <input
                 aria-label="Primera ventaja"
                 className={field}
-                defaultValue="Concurrencia nativa vía goroutines"
+                disabled
+                placeholder="Sin campo en el catálogo"
               />
               <input
                 aria-label="Segunda ventaja"
                 className={field}
-                defaultValue="Compilación ultrarrápida a binario"
+                disabled
+                placeholder="Sin campo en el catálogo"
               />
             </fieldset>
             <fieldset className="grid gap-2 rounded-lg border border-outline-variant/30 p-3">
@@ -571,12 +603,14 @@ export default function Dashboard() {
               <input
                 aria-label="Primera desventaja"
                 className={field}
-                defaultValue="Sintaxis de manejo de errores repetitiva"
+                disabled
+                placeholder="Sin campo en el catálogo"
               />
               <input
                 aria-label="Segunda desventaja"
                 className={field}
-                defaultValue="Sistema de genéricos con ciertas limitaciones"
+                disabled
+                placeholder="Sin campo en el catálogo"
               />
             </fieldset>
           </div>
@@ -586,22 +620,24 @@ export default function Dashboard() {
             </span>
             <p>Logotipo / Isotipo del Lenguaje</p>
             <p className={`${mono} text-outline`}>
-              Vista previa de ejemplo · icon_preview_512.svg (24.8 KB)
+              Sin campo en el catálogo
             </p>
           </div>
+          {formError && <p role="alert" className="text-error">{formError}</p>}
         </form>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/30 bg-surface-container-low p-4">
-          <p className={`${mono} text-outline`}>Catálogo de ejemplo</p>
+          <p className={`${mono} text-outline`}>Colección lenguajes</p>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               className="rounded-lg border border-outline-variant/40 px-4 py-2 text-label-ui"
+              disabled={saving}
               onClick={() => drawer.current?.close()}
             >
               Cancelar
             </button>
-            <button form="language-form" type="submit" className={primary}>
-              <Icon name="save" /> Guardar (demo)
+            <button form="language-form" type="submit" className={primary} disabled={saving}>
+              <Icon name="save" /> {saving ? "Guardando…" : isEditing ? "Actualizar" : "Guardar"}
             </button>
           </div>
         </div>
@@ -624,8 +660,8 @@ export default function Dashboard() {
             className={`${mono} flex flex-wrap items-center gap-2 rounded border border-outline-variant/30 bg-surface-container-high/60 px-3 py-1`}
           >
             <span className="size-2 animate-pulse rounded-full bg-tertiary" />
-            <span className="text-tertiary">API REST v1.4: 200 OK (demo)</span>
-            <span className="text-outline">Latencia: 24ms</span>
+            <span className="text-tertiary">API REST · /api/lenguajes</span>
+            <span className="text-outline">{loading ? "Cargando" : loadError ? "Error" : "Consulta completada"}</span>
           </div>
           <div
             className={`${mono} flex flex-wrap gap-4 text-on-surface-variant`}
