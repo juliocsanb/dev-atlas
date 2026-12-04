@@ -1,6 +1,21 @@
 import { adminDb } from "@/lib/firebase-admin";
+import { autorizar, errorApi, leerDatos } from "@/lib/lenguajes-api";
 
-// TODO: Implementar aquí el método POST durante la clase.
+export async function POST(request: Request) {
+  const rechazo = await autorizar(request);
+  if (rechazo) return rechazo;
+
+  const datos = await leerDatos(request);
+  if (!datos) return errorApi("Datos invalidos.", 400);
+
+  try {
+    const documento = await adminDb.collection("lenguajes").add(datos);
+    return Response.json({ ...datos, id: documento.id }, { status: 201 });
+  } catch (error) {
+    console.error("Error al crear lenguaje: ", error);
+    return errorApi("No se pudo crear el lenguaje.", 500);
+  }
+}
 
 export async function GET() {
   try {
